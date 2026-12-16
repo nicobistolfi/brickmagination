@@ -3,5 +3,5 @@
   "version": "0.1.0",
   "description": "Design a basic-brick LEGO-compatible model from a description or image, check it with the BrickAgent engine, and make a step-by-step instructions PDF. Claude is the designer; no API key.",
   "license": "MIT",
-  "repository": "https://github.com/08wparker/brickmagination"
+  "repository": "https://github.com/purpleCowOnWheels/brickmagination"
 }

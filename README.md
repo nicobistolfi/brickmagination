@@ -104,7 +104,7 @@ inline, so `uv run` installs them on first use.
 Install it in Claude Code as a plugin:
 
 ```
-claude plugin marketplace add 08wparker/brickmagination
+claude plugin marketplace add purpleCowOnWheels/brickmagination
 claude plugin install brickmagination@brickmagination
 ```
 
