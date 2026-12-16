@@ -280,7 +280,7 @@ def part_thumbnail(stem: str, color: int, cache: Path, work: Path, timeout: floa
     png = cache / f"{stem}_{color}.png"
     seconds = 0.0
     if not png.exists():
-        say("instructions", f"    part {stem} (colour {colour_name(color)}) was not in the batch: rendering it alone...")
+        say("instructions", f"part {stem} (colour {colour_name(color)}) was not in the batch: rendering it alone...", "debug")
         cache.mkdir(parents=True, exist_ok=True)
         one = work / f"part_{stem}_{color}.mpd"
         one.write_text(f"0 FILE p.ldr\n0 p\n1 {color} 0 0 0 1 0 0 0 1 0 0 0 1 {stem}.dat\n0 NOFILE\n")
@@ -357,8 +357,12 @@ def _prime_thumbnails(flat, steps, cache: Path, work: Path, timeout: float) -> f
         items = [(s, c, tuple(np.array(v, float) for v in catalog.measure(s))) for s, c in todo]
         sheet = lpub_batch.thumbnail_sheet(items, work=work, timeout=timeout)
     except (lpub_batch.BatchError, OSError, KeyError, ValueError) as e:
-        print(f"batch thumbnails failed ({e}); rendering parts one at a time", file=sys.stderr)
+        say("instructions", f"batch part pictures failed ({e}); rendering parts one at a time", "warning")
         return time.perf_counter() - t0
+    missing = len(todo) - len(sheet)
+    if missing:
+        say("instructions", f"the batch made {len(sheet)} of {len(todo)} part pictures; the other {missing} are rendered "
+                            "one at a time while the pages are laid out (a few seconds each)", "warning")
     cache.mkdir(parents=True, exist_ok=True)
     for (s, c), img in sheet.items():
         white = Image.new("RGB", img.size, "white")
@@ -384,7 +388,7 @@ def build_booklet(flat, steps, title: str, cover_png: Path, pdf: Path, out: Path
         timings["batched"] = True
         say("instructions", f"step pictures done in {seconds(time.perf_counter() - t0)}")
     except (lpub_batch.BatchError, OSError) as e:  # wrong picture count or a failed launch: do it one picture at a time
-        print(f"batch render failed ({e}); falling back to one launch per picture", file=sys.stderr)
+        say("instructions", f"batch step render failed ({e}); falling back to one LPub3D launch per picture", "warning")
         renders, news, timings["steps"] = _single_step_renders(flat, steps, title, camera, work, timeout)
         timings["batched"] = False
     boxes = [b for b in map(_ink_box, renders) if b]

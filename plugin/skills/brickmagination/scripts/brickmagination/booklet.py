@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .engine import NONCE_PRELUDE, NONCE_VAR, new_marker, report_from, scrubbed_env
 from .palette import write_palette
-from .progress import progress, relay, seconds
+from .progress import CHILD_ENV, progress, relay, seconds
 
 _MARK = "BRICKMAGINATION_BOOKLET:"
 _RUNNER = NONCE_PRELUDE + f"""
@@ -63,7 +63,7 @@ def make_booklet(run: str | Path, title: str | None = None, reference: str | Pat
     env["BRICKAGENT_SET"] = str(d / "palette.json")
     nonce, marker = new_marker(_MARK)
     env[NONCE_VAR] = nonce
-    env["BRICKMAGINATION_PROGRESS_CHILD"] = "1"  # make_instructions reports its stages as lines we relay (see _run_streaming)
+    env[CHILD_ENV] = "1"  # make_instructions reports its stages as lines we relay (see _run_streaming)
     progress("instructions", f"making the instructions PDF in {d.name} (LPub3D renders every step; often several minutes)")
     started = time.time()
     # -I: the run folder is the cwd and holds model-written files; isolated mode keeps it (and PYTHON* variables) off sys.path

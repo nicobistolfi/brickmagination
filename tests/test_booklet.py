@@ -118,9 +118,9 @@ def test_a_booklet_marker_without_the_nonce_or_after_a_crash_is_not_believed(run
 
 def test_streaming_relays_progress_lines_and_keeps_the_rest(tmp_path, capsys, monkeypatch):
     """A real child: its progress lines are shown at once (cleaned of control characters), everything else is kept."""
-    monkeypatch.delenv("BRICKMAGINATION_QUIET", raising=False)
+    monkeypatch.delenv("BRICKMAGINATION_LOG_LEVEL", raising=False)
     code = ("import sys\n"
-            "sys.stderr.write('BRICKMAGINATION_PROGRESS:instructions\\tstep 1/2\\x1b[2J\\n')\n"
+            "sys.stderr.write('BRICKMAGINATION_PROGRESS:info\\tinstructions\\tstep 1/2\\x1b[2J\\n')\n"
             "sys.stderr.write('a warning\\n'); print('result')\n")
     rc, out, err, timed_out = booklet._run_streaming([sys.executable, "-I", "-c", code], cwd=tmp_path, env={}, timeout=30)
     assert (rc, out, err, timed_out) == (0, "result\n", "a warning\n", False)
@@ -132,14 +132,3 @@ def test_streaming_kills_a_child_that_runs_too_long(tmp_path):
     rc, _, _, timed_out = booklet._run_streaming([sys.executable, "-I", "-c", "import time; time.sleep(30)"],
                                                  cwd=tmp_path, env={}, timeout=1)
     assert rc is None and timed_out
-
-
-def test_progress_lines_can_be_turned_off(capsys, monkeypatch):
-    from brickmagination.progress import progress
-
-    monkeypatch.setenv("BRICKMAGINATION_QUIET", "1")
-    progress("x", "hidden")
-    monkeypatch.setenv("BRICKMAGINATION_QUIET", "0")
-    progress("x", "shown")
-    err = capsys.readouterr().err
-    assert "hidden" not in err and "[x] shown" in err

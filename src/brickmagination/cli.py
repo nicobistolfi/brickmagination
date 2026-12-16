@@ -138,7 +138,13 @@ def _main(argv: list[str] | None = None) -> int:
     mp.add_argument("--palette", default=None, metavar="FILE|mine", help="use only the bricks in this palette.json (made by `bmag inventory`); `mine` means inventory/palette.json. --stock still caps each part and colour")
     mp.add_argument("--out", default="runs")
     mp.add_argument("--no-instructions", action="store_true", help="skip the PDF")
+    from .progress import ENV_VAR, LEVELS, set_level
+
+    for p in sub.choices.values():
+        p.add_argument("--log-level", choices=LEVELS, default=None,
+                       help=f"progress lines on stderr: quiet, warning, info (default) or debug; or set {ENV_VAR}")
     a = ap.parse_args(argv)
+    set_level(a.log_level)
     if getattr(a, "palette", None):  # fail before any model call
         from .palette import palette_for
 

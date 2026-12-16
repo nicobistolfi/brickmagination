@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -20,7 +19,7 @@ from .brief import make_brief
 from .engine import run_build_script
 from .guard import GuardUnavailable
 from .palette import palette_for, pieces_available, summary, write_palette_data
-from .progress import progress, seconds
+from .progress import debug, progress, seconds, warning
 from .prompts import BUILD_SYSTEM
 from .providers import (ApiKeyError, Provider, ProviderError, Turn, call_token_limit, cap_mult, default_call_tokens,
                         estimate_cost, make_provider, safe_model)
@@ -147,12 +146,16 @@ class Run:
         if "traceback_tail" in out:
             last = next((ln.strip() for ln in reversed(out["traceback_tail"].splitlines()) if ln.strip()), "no detail")
             progress(self.model, f"  build v{n}{how}: script failed: {last[:160]}  -> the model will fix it")
+            for ln in out["traceback_tail"].strip().splitlines()[-8:]:
+                debug(self.model, f"    | {ln[:200]}")
         elif out["ok"]:
             progress(self.model, f"  build v{n}{how}: VALID, {out['parts']} parts (cap {out['part_cap']})")
         else:
             first = out["issues"][0][:140] if out["issues"] else "not one connected piece"
             count = len(out["issues"]) + out.get("issues_omitted", 0)
             progress(self.model, f"  build v{n}{how}: {out['parts']} parts, {count} issue(s), e.g. {first}")
+            for issue in out["issues"]:
+                debug(self.model, f"    - {issue[:200]}")
 
     def call_tool(self, c) -> tuple[str, list, bool]:
         """Run one tool call: (text for the model, images, finished). Arguments of the wrong type are a tool error."""
@@ -191,8 +194,10 @@ class Run:
         for a in angles:
             png = self.dir / "renders" / f"v{s.version:02d}_{a}.png"
             try:
+                t = time.time()
                 render(s.mpd, png, a)
                 done.append((a, png))
+                debug(self.model, f"    {a} view rendered in {seconds(time.time() - t)}")
             except RuntimeError as e:
                 errors.append(f"{a}: {e}")
         if not done:
@@ -318,6 +323,10 @@ class Run:
             names = ", ".join(c.name for c in turn.calls) or "no tool call"
             progress(self.model, f"turn {turn_no}: model replied in {seconds(time.time() - asked)} "
                                  f"({turn.output_tokens:,} tokens out) -> {names}")
+            debug(self.model, f"  tokens this turn: {turn.input_tokens:,} in / {turn.output_tokens:,} out; run total "
+                              f"{self.tin:,} in / {self.tout:,} out; stop reason {turn.stop_reason}")
+            if not turn.calls and turn.text:
+                debug(self.model, f"  model text without a tool call: {turn.text.strip()[:200]}")
             msgs.append({"role": "assistant", "turn": turn})
             self._log(_jsonable_turn(turn))
             if not turn.calls:
@@ -402,7 +411,7 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     started = time.time()
     call_tokens, limit = call_tokens or default_call_tokens(model), call_token_limit(model)
     if limit and call_tokens > limit:
-        print(f"[{model}] --max-call-tokens {call_tokens} is over the model's limit; using {limit}", file=sys.stderr)
+        warning(model, f"--max-call-tokens {call_tokens} is over the model's limit; using {limit}")
         call_tokens = limit
     if run_dir is None:
         run_dir = Path(out) / f"{datetime.now():%Y%m%d-%H%M%S}-{slugify(prompt or 'image')}-{safe_model(model)}"
@@ -419,13 +428,13 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     user_cap = max_parts
     max_parts = max_parts or HARD_CAP
     if avail is not None and max_parts > avail:
-        print(f"[{model}] part cap {max_parts} lowered to the {avail} pieces the palette holds", file=sys.stderr)
+        warning(model, f"part cap {max_parts} lowered to the {avail} pieces the palette holds")
         max_parts = avail
     run = Run(provider, prompt, run_dir, image=img, max_parts=max_parts, stock=stock, max_turns=max_turns,
               max_output_tokens=max_output_tokens, wall_clock=wall_clock, max_cost=max_cost,
               max_total_tokens=max_total_tokens, max_renders=max_renders, model=model, call_tokens=call_tokens,
               palette=pdata)
-    print(f"[{model}] caps: {run.limits_text()}; output tokens {max_output_tokens:,}", file=sys.stderr)
+    progress(model, f"caps: {run.limits_text()}; output tokens {max_output_tokens:,}")
     progress(model, f"run folder: {run_dir}")
     brief, stop, error = None, "error", ""
     try:
@@ -438,6 +447,8 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
             run.max_parts = cap_from_brief(brief, limit=avail)
         subject = brief.get("subject") if isinstance(brief.get("subject"), str) else ""
         target = brief.get("target_parts")
+        debug(model, "brief: " + json.dumps({k: brief.get(k) for k in ("size_studs", "height_plates", "symmetry", "target_parts")
+                                             if k in brief}) + f", {len(brief.get('masses') or [])} masses")
         progress(model, f"brief ready in {seconds(time.time() - started)}"
                         + (f": {subject[:80]}" if subject else "")
                         + (f", aiming for ~{target} parts" if isinstance(target, (int, float)) else "")
@@ -456,6 +467,8 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
         stop = "interrupted"
     finally:
         run.transcript.close()
+    if error:
+        warning(model, f"the run stopped on an error: {error.splitlines()[0][:200] if error else ''}")
     progress(model, f"build loop ended: {STOP_TEXT.get(stop, stop)}. Saving the best valid version and a final render...")
     r = finalize(run_dir, run, brief, stop, started, model, error)
     # what the adapter actually sent (None: nothing, the provider default applied), and what was asked for
@@ -464,8 +477,7 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     if palette is not None:
         r["palette_file"], r["pieces_available"] = str(palette), avail
     (run_dir / "result.json").write_text(json.dumps(r, indent=1))
-    print(f"[{model}] done: valid={r['valid']} stop={r['stop_reason']} parts={r['parts']} turns={r['turns']} "
+    progress(model, f"done: valid={r['valid']} stop={r['stop_reason']} parts={r['parts']} turns={r['turns']} "
           f"tokens {r['input_tokens']:,} in / {r['output_tokens']:,} out, est ${r['est_cost_usd'] if r['est_cost_usd'] is not None else '?'} "
-          f"(cap basis ${r['est_cost_capped_basis_usd'] if r['est_cost_capped_basis_usd'] is not None else '?'}), {r['seconds']}s",
-          file=sys.stderr)
+          f"(cap basis ${r['est_cost_capped_basis_usd'] if r['est_cost_capped_basis_usd'] is not None else '?'}), {r['seconds']}s")
     return r
