@@ -82,3 +82,38 @@ def test_every_command_takes_log_level(monkeypatch):
     monkeypatch.setattr("brickmagination.doctor.run_doctor", lambda: seen.setdefault("level", progress.level()) and 0)
     cli._main(["doctor", "--log-level", "debug"])
     assert seen["level"] == "debug"
+
+
+def _inventory_db(tmp_path):
+    import json
+
+    db = {"sets": [{"setNum": "1-1"}], "inventory": [
+        {"partNum": "3001", "partName": "Brick 2 x 4", "colorName": "Red", "quantity": 5}]}
+    path = tmp_path / "db.json"
+    path.write_text(json.dumps(db))
+    return path
+
+
+@pytest.mark.parametrize("level, shown", [("quiet", False), ("warning", False), ("info", True)])
+def test_inventory_progress_follows_the_level(tmp_path, capsys, level, shown):
+    rc = cli._main(["inventory", "--from-legobuilder-db", str(_inventory_db(tmp_path)), "--out", str(tmp_path / "palette.json"),
+                    "--cache-dir", str(tmp_path / "cache"), "--log-level", level])
+    out, err = capsys.readouterr()
+    assert rc == 0 and "Wrote" in out  # the result itself is stdout, at every level
+    assert ("[inventory] read 1 rows" in err) is shown
+    if not shown:
+        assert err == ""
+
+
+@pytest.mark.parametrize("level, shown", [("quiet", False), ("warning", False), ("info", True)])
+def test_compare_rows_follow_the_level(tmp_path, capsys, monkeypatch, level, shown):
+    result = {"model": "m1", "valid": True, "parts": 3, "turns": 2, "input_tokens": 10, "output_tokens": 5,
+              "est_cost_usd": 0.01, "seconds": 1.0, "stop_reason": "finished"}
+    monkeypatch.setattr(cli, "run_build", lambda *a, **k: dict(result))
+    monkeypatch.setattr(cli, "write_comparison", lambda *a, **k: None)
+    rc = cli._main(["compare", "a test", "--models", "m1", "--out", str(tmp_path), "--log-level", level])
+    out, err = capsys.readouterr()
+    assert rc == 0 and "comparison.md" in out
+    assert ("[compare] | m1 | yes |" in err) is shown
+    if not shown:
+        assert err == ""

@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .palette import DEFAULT_PERSONAL, load_config
+from .progress import progress
 
 API_ROOT = "https://rebrickable.com/api/v3/lego"
 KEY_URL = "https://rebrickable.com/api/"
@@ -474,7 +475,7 @@ def run_inventory(a: argparse.Namespace) -> int:
         opts = Options.from_config(config, shapes=a.shapes, colours=a.colours, min_count=a.min_count, top_colours=a.top_colours,
                                    include_spares=a.include_spares, include_printed=a.include_printed)
         res = build_inventory(sets=sets, local_json=a.from_legobuilder_db, key=load_var(KEY_VAR), cache_dir=a.cache_dir,
-                              refresh=a.refresh, opts=opts, config=config, log=lambda m: print(m, file=sys.stderr))
+                              refresh=a.refresh, opts=opts, config=config, log=lambda m: progress("inventory", m))
     except InventoryError as e:
         print(f"brickmagination inventory: {e}", file=sys.stderr)
         return 2

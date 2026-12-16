@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .agent import run_build, slugify
+from .progress import progress
 from .providers import safe_model
 
 
@@ -206,7 +207,7 @@ def _main(argv: list[str] | None = None) -> int:
         r = run_build(a.prompt, model, run_dir=d, **kw)
         r["_dir"] = safe_model(model)
         results.append(r)
-        print(_row(r), file=sys.stderr)
+        progress("compare", _row(r))
     write_comparison(folder, a.prompt, results)
     print(folder / "comparison.md")
     return 0
