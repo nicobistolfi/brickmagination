@@ -132,3 +132,28 @@ def test_streaming_kills_a_child_that_runs_too_long(tmp_path):
     rc, _, _, timed_out = booklet._run_streaming([sys.executable, "-I", "-c", "import time; time.sleep(30)"],
                                                  cwd=tmp_path, env={}, timeout=1)
     assert rc is None and timed_out
+
+
+def test_cancelling_only_the_parent_kills_and_reaps_the_child(tmp_path):
+    """Parent-only SIGINT (e.g. `kill -INT <pid>` of the CLI): the KeyboardInterrupt propagates and the child is gone."""
+    import _thread
+    import os
+    import threading
+    import time
+
+    pid_file = tmp_path / "child.pid"
+    code = f"import os, time; open({str(pid_file)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+
+    def interrupt_once_started():
+        for _ in range(200):
+            if pid_file.exists() and pid_file.read_text():
+                break
+            time.sleep(0.05)
+        _thread.interrupt_main()  # KeyboardInterrupt in this (main) thread only, as a signal to the parent alone would
+
+    threading.Thread(target=interrupt_once_started, daemon=True).start()
+    with pytest.raises(KeyboardInterrupt):
+        booklet._run_streaming([sys.executable, "-I", "-c", code], cwd=tmp_path, env={}, timeout=60)
+    pid = int(pid_file.read_text())
+    with pytest.raises(ProcessLookupError):  # killed and reaped, not left running or as a zombie
+        os.kill(pid, 0)

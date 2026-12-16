@@ -84,7 +84,9 @@ def make_booklet(run: str | Path, title: str | None = None, reference: str | Pat
 def _run_streaming(cmd: list[str], *, cwd: Path, env: dict, timeout: float) -> tuple[int | None, str, str, bool]:
     """Run `cmd` like subprocess.run(capture_output=True, timeout=...), but show its progress lines as they arrive.
 
-    Returns (exit code or None, stdout, stderr without the progress lines, timed out). On timeout the child is killed."""
+    Returns (exit code or None, stdout, stderr without the progress lines, timed out). On timeout the child is killed. Like
+    subprocess.run, any other exit (an exception, or KeyboardInterrupt when only this process was signalled) also kills
+    and reaps the child before re-raising, so it never outlives us."""
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace")
     out: list[str] = []
     err: list[str] = []
@@ -94,17 +96,22 @@ def _run_streaming(cmd: list[str], *, cwd: Path, env: dict, timeout: float) -> t
             if not relay(line):
                 err.append(line)
 
-    readers = [threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True),
-               threading.Thread(target=read_err, daemon=True)]
-    for t in readers:
-        t.start()
     timed_out = False
     try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        readers = [threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True),
+                   threading.Thread(target=read_err, daemon=True)]
+        for t in readers:
+            t.start()
+        try:
+            proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            proc.kill()
+            proc.wait()
+    except BaseException:
         proc.kill()
         proc.wait()
+        raise
     for t in readers:
         t.join(timeout=10)
     return (None if timed_out else proc.returncode), "".join(out), "".join(err), timed_out
