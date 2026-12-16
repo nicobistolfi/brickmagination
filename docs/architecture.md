@@ -49,7 +49,7 @@ part cap is lowered to the total pieces in the file.
   environment or `.env`, sent in a header, never logged.
 - **`lpub.py`** is the only place LPub3D is started: one cross-process lock, a timeout, retries, cleanup of the process
   group it started. `lpub_batch.py` renders many views per launch.
-- **`palette.py`** and `src/brickmagination/data/basic_palette.toml` define "basic": the allowed parts and twelve colours.
+- **`palette.py`** and `src/brickmagination/data/basic_palette.toml` define "basic": the allowed parts and thirteen colours.
 
 ## The Claude Code skill
 

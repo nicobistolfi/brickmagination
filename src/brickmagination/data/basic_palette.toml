@@ -7,7 +7,7 @@
 colours = [
     "black", "white", "red", "blue", "yellow", "green",
     "light bluish gray", "dark bluish gray",   # NOT "light gray"/"dark gray": those are the old greys
-    "tan", "reddish brown", "orange", "dark green",
+    "tan", "reddish brown", "orange", "dark green", "dark purple",
 ]
 
 [families.bricks]

@@ -260,7 +260,7 @@ These are impressions from a handful of runs, not a benchmark.
 
 ## Honest limits
 
-- Basic bricks only: bricks, plates, tiles, simple slopes and round parts in twelve colours. No minifigures, no stickers or printed
+- Basic bricks only: bricks, plates, tiles, simple slopes and round parts in thirteen colours. No minifigures, no stickers or printed
   parts, no Technic. Curves become steps.
 - Results are blocky. The model can make something recognisable; it often makes a rough likeness (see the examples).
 - One run can differ a lot from the next, in cost, time and quality. Nothing here is a benchmark.

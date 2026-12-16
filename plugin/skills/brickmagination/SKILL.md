@@ -102,7 +102,7 @@ Finally, tell the user the run folder, the piece count and the PDF path, and sho
 
 ## Limits to tell the user when relevant
 
-- Basic parts only: bricks, plates, tiles, simple slopes and round parts, in about twelve colours. No minifigures, printed
+- Basic parts only: bricks, plates, tiles, simple slopes and round parts, in about thirteen colours. No minifigures, printed
   parts or Technic. Curves become steps, and results are blocky.
 - Valid means the engine accepts it. It does not promise that it looks right, and nobody has checked every PDF against real
   bricks.

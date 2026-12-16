@@ -42,7 +42,7 @@ def test_colours_resolve_and_use_modern_greys(config):
     codes = {c: ba.color(c) for c in config["colours"]}
     assert codes["light bluish gray"] == 71 and codes["dark bluish gray"] == 72
     assert "light gray" not in codes and "dark gray" not in codes
-    assert 10 <= len(codes) <= 12 and len(set(codes.values())) == len(codes)
+    assert 10 <= len(codes) <= 13 and len(set(codes.values())) == len(codes)
 
 
 def test_default_is_unlimited(config):
