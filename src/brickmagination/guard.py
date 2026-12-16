@@ -161,9 +161,9 @@ def _build_tables() -> _Tables:
     computed in an interpreter started in isolated mode (-I) with only the allowlisted environment, so a stray module or a
     PYTHON*/LD_* variable of the caller cannot alter which names count as allowed. Any failure returns _UNAVAILABLE."""
     global _last_failure
-    from .engine import scrubbed_env
+    from .engine import PATH_PRELUDE, scrubbed_env
 
-    code = f"import json; from brickmagination.guard import _compute; print({_TABLES_MARK!r} + json.dumps(_compute()))"
+    code = PATH_PRELUDE + f"import json; from brickmagination.guard import _compute; print({_TABLES_MARK!r} + json.dumps(_compute()))"
     p = None
     try:
         p = subprocess.run([sys.executable, "-I", "-c", code], env=scrubbed_env(), capture_output=True, text=True,

@@ -121,8 +121,13 @@ def scrubbed_env(environ=None, *, for_tools: bool = False) -> dict[str, str]:
 
 
 NONCE_VAR = "BRICKMAGINATION_NONCE"
+# The folder that holds this package. Runners start with `python -I`, which drops PYTHONPATH and the current folder from
+# sys.path; an installed package is still found through site-packages, but the copy bundled inside the Claude Code skill
+# (plugin/skills/brickmagination/scripts/brickmagination) is not, so runners append this folder. It is never the run folder.
+PACKAGE_PARENT = str(Path(__file__).resolve().parents[1])
+PATH_PRELUDE = f"import sys as _sys\nif {PACKAGE_PARENT!r} not in _sys.path: _sys.path.append({PACKAGE_PARENT!r})\n"
 # Put at the top of every runner: take the nonce out of the environment before any model-written code runs.
-NONCE_PRELUDE = f"import os as _os; _NONCE = _os.environ.pop({NONCE_VAR!r}, '')\n"
+NONCE_PRELUDE = PATH_PRELUDE + f"import os as _os; _NONCE = _os.environ.pop({NONCE_VAR!r}, '')\n"
 
 
 def new_marker(mark: str) -> tuple[str, str]:

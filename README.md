@@ -33,7 +33,7 @@ Every instruction booklet we can publish, 26 files, is in the [manuals library](
 - Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 - A **Google Gemini API key**. The default model needs a paid (billing-enabled) key. See [Key setup](#key-setup).
 - About 1 GB of disk for the BrickNet collision meshes.
-- [LPub3D](https://www.lpub3d.io/) for renders and the instructions PDF.
+- [LPub3D](https://sourceforge.net/projects/lpub3d/) for renders and the instructions PDF.
 - Tested on macOS (Apple silicon) only. Linux may work; Windows will not (the LPub3D lock uses `fcntl`).
 
 ## Install
@@ -50,7 +50,8 @@ On macOS with a recent clang, `pybullet` fails to compile unless you set a flag:
 CFLAGS="-Dfdopen=fdopen" uv sync
 ```
 
-Install LPub3D from <https://www.lpub3d.io/>. brickmagination looks for it at `/Applications/LPub3D.app/Contents/MacOS/LPub3D`;
+Install LPub3D from <https://sourceforge.net/projects/lpub3d/> (on macOS, open the `.dmg` and drag `LPub3D.app` into
+`/Applications`). brickmagination looks for it at `/Applications/LPub3D.app/Contents/MacOS/LPub3D`;
 anywhere else, set `LPUB3D_BIN` to the executable. Without LPub3D the model cannot render views while it builds and no PDF can be
 made; the tests that need it are skipped.
 
@@ -92,6 +93,33 @@ A larger build needs a higher part cap and a higher spending cap; the defaults s
 uv run brickmagination run "a pirate galleon with no sails, about 1,000 pieces" --max-parts 1100 --max-cost 15 \
   --max-turns 80 --wall-clock 7200 --max-output-tokens 2000000 --max-renders 50
 ```
+
+## Use it as a Claude Code skill (no API key, no install)
+
+The [brickmagination skill](plugin/skills/brickmagination/SKILL.md) makes Claude the designer. Claude writes the brief and the
+build script, checks it with the engine, looks at the renders and makes the PDF. It needs no API key, no `.env` and no clone of
+this repository. The skill folder carries its own copy of the code it needs, and its `scripts/bmag.py` lists its dependencies
+inline, so `uv run` installs them on first use.
+
+Install it in Claude Code as a plugin:
+
+```
+claude plugin marketplace add purpleCowOnWheels/brickmagination
+claude plugin install brickmagination@brickmagination
+```
+
+Or copy `plugin/skills/brickmagination/` to `~/.claude/skills/brickmagination/`. Then ask for a model ("build a small yellow
+duck from bricks and make the instructions"), or run `/brickmagination:brickmagination` (`/brickmagination` for a copied
+folder). Inside a clone of this repository the skill is already active through `.claude/skills/`.
+
+You still need [uv](https://docs.astral.sh/uv/), the BrickNet collision meshes (about 1 GB, downloaded once; the skill offers
+to fetch them) and [LPub3D](https://sourceforge.net/projects/lpub3d/) for renders and the PDF. The skill checks all three on first use. It covers
+the core path: brief, build, check, views, instructions, measured review, and building from the sets you own. Model
+comparison, unattended runs with spending caps, and the experimental by-sections path stay in the command line below.
+
+The skill runs Claude's build scripts with the same static check and restrictions as model-written ones: read
+[SECURITY.md](SECURITY.md). Maintainers: the skill's copy of the code is generated from `src/` by `python scripts/sync_skill.py`,
+and a test fails if the two differ.
 
 ## Build only from bricks you own
 

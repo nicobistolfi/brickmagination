@@ -65,7 +65,7 @@ def check_lpub3d() -> Check:
     path = lpub.lpub3d_bin()
     ok = lpub.available()
     return Check("LPub3D", ok, path if ok else f"not found at {path}",
-                 "Install LPub3D from https://www.lpub3d.io/ (macOS: put LPub3D.app in /Applications), or set the "
+                 "Install LPub3D from https://sourceforge.net/projects/lpub3d/ (macOS: put LPub3D.app in /Applications), or set the "
                  "environment variable LPUB3D_BIN to the LPub3D executable. Needed for renders and the instructions PDF.")
 
 
@@ -121,9 +121,10 @@ def check_personal_palette() -> Check:
 CHECKS = (check_python, check_brickagent, check_script_check, check_meshes, check_lpub3d, check_key, check_personal_palette)
 
 
-def run_doctor(out=None) -> int:
+def run_doctor(out=None, skip_keys: bool = False) -> int:
+    """skip_keys: for the Claude Code skill, which calls no model API, so a missing key is not a failure."""
     out = out or sys.stdout
-    results = [c() for c in CHECKS]
+    results = [c() for c in CHECKS if not (skip_keys and c is check_key)]
     for r in results:
         print(f"[{'ok' if r.ok else 'FAIL'}] {r.name}: {r.detail}", file=out)
         if not r.ok:

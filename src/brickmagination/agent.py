@@ -6,7 +6,6 @@ from the environment, timeout). They are not sandboxed beyond that.
 
 from __future__ import annotations
 
-import io
 import json
 import re
 import shutil
@@ -16,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from . import lpub
+from .buildtools import ANGLES, HARD_CAP, SEND_PX, cap_from_brief, is_valid, load_image, render, sheet, slugify  # noqa: F401
 from .brief import make_brief
 from .engine import run_build_script
 from .guard import GuardUnavailable
@@ -24,9 +23,6 @@ from .palette import palette_for, pieces_available, summary, write_palette_data
 from .prompts import BUILD_SYSTEM
 from .providers import (ApiKeyError, Provider, ProviderError, Turn, call_token_limit, cap_mult, default_call_tokens,
                         estimate_cost, make_provider, safe_model)
-
-ANGLES = ("home", "front", "back", "left", "right", "top")
-SEND_PX = 512  # renders are downscaled to this before being sent to the model
 
 TOOLS = [
     {"name": "write_build",
@@ -51,52 +47,7 @@ TOOLS = [
 ]
 
 
-# --- rendering ---------------------------------------------------------------------------------------------------
-def render(mpd: Path, out_png: Path, viewpoint: str = "home", size: int = 800, timeout: float = 60, tries: int = 2) -> None:
-    """Render one view with the shared LPub3D runner (lock, timeout, retries). Raises RuntimeError on failure."""
-    try:
-        lpub.render_png(mpd.resolve(), out_png.resolve(), viewpoint=viewpoint, size=size, work=out_png.parent,
-                        timeout=timeout, retries=tries - 1)
-    except lpub.LPubError as e:
-        raise RuntimeError(f"render unavailable right now: {str(e)[:300]}")
-
-
-def sheet(images: list[tuple[str, Path]], px: int = SEND_PX) -> bytes:
-    """Tile labelled images into one PNG (max 2 columns), each scaled to fit px x px."""
-    from PIL import Image, ImageDraw
-
-    ims = []
-    for label, path in images:
-        im = Image.open(path).convert("RGB")
-        im.thumbnail((px, px))
-        ImageDraw.Draw(im).text((6, 4), label, fill=(0, 0, 0))
-        ims.append(im)
-    cols = min(2, len(ims))
-    rows = -(-len(ims) // cols)
-    out = Image.new("RGB", (cols * px, rows * px), "white")
-    for i, im in enumerate(ims):
-        out.paste(im, ((i % cols) * px, (i // cols) * px))
-    buf = io.BytesIO()
-    out.save(buf, "PNG")
-    return buf.getvalue()
-
-
-def load_image(path: str | Path, max_side: int = 1024) -> tuple[str, bytes]:
-    """Read a reference image as (mime, bytes), downscaled so a big photo does not cost many tokens."""
-    from PIL import Image
-
-    im = Image.open(path)
-    im.thumbnail((max_side, max_side))
-    buf = io.BytesIO()
-    im.convert("RGB").save(buf, "PNG")
-    return "image/png", buf.getvalue()
-
-
 # --- run ---------------------------------------------------------------------------------------------------------
-def slugify(text: str, n: int = 32) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:n].strip("-") or "run"
-
-
 def _jsonable_turn(t: Turn) -> dict:
     return {"role": "assistant", "text": t.text, "calls": [{"name": c.name, "args": c.args} for c in t.calls],
             "input_tokens": t.input_tokens, "output_tokens": t.output_tokens, "stop": t.stop_reason}
@@ -112,10 +63,6 @@ class _State:
     views: int = 0
     best: dict | None = None    # last VALID build: {version, script, mpd, report}; kept if the run is cut short
     log: list = field(default_factory=list)
-
-
-def is_valid(rep: dict | None, max_parts: int) -> bool:
-    return bool(rep and rep["ok"] and rep["components"] == 1 and rep["parts"] <= max_parts)
 
 
 def _clip(s: str, n: int) -> str:
@@ -407,20 +354,6 @@ def finalize(run_dir: Path, run: Run, brief: dict | None, stop: str, started: fl
         result["error"] = error
     (run_dir / "result.json").write_text(json.dumps(result, indent=1))
     return result
-
-
-HARD_CAP = 60  # ceiling offered to the brief model when no cap is given; the real cap then follows its target
-
-
-def cap_from_brief(brief: dict | None, fallback: int = HARD_CAP, headroom: float = 1.15, limit: int | None = None) -> int:
-    """Part cap that follows the brief's target_parts with ~15% headroom (fallback if the brief has no usable target).
-
-    `limit` is the number of pieces the palette allows in total (a personal inventory); the cap never goes above it."""
-    t = (brief or {}).get("target_parts")
-    cap = fallback
-    if isinstance(t, (int, float)) and not isinstance(t, bool) and t >= 4:
-        cap = max(int(t) + 2, int(round(t * headroom)))
-    return cap if limit is None else min(cap, limit)
 
 
 def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_parts: int | None = None, stock: int | None = None,

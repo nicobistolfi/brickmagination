@@ -1,0 +1,61 @@
+# Basic palette: plain geometric parts only. Each part is [LDraw stem, short name].
+# Stems are the engine's canonical stems (e.g. 3023b, not the alias 3023), checked by tests.
+# "Basic" means the same thing for the later inventory phase: it filters real sets by these
+# families and colours. Excluded on purpose: Technic, minifig, hinges/clips, printed or
+# stickered, wedges, arches, windows/doors, and other one-purpose parts.
+
+colours = [
+    "black", "white", "red", "blue", "yellow", "green",
+    "light bluish gray", "dark bluish gray",   # NOT "light gray"/"dark gray": those are the old greys
+    "tan", "reddish brown", "orange", "dark green",
+]
+
+[families.bricks]
+parts = [
+    ["3005", "brick 1x1"], ["3004", "brick 1x2"], ["3622", "brick 1x3"], ["3010", "brick 1x4"],
+    ["3009", "brick 1x6"], ["3008", "brick 1x8"], ["6111", "brick 1x10"], ["6112", "brick 1x12"],
+    ["3003", "brick 2x2"], ["3002", "brick 2x3"], ["3001", "brick 2x4"], ["2456", "brick 2x6"],
+    ["3007", "brick 2x8"], ["3006", "brick 2x10"], ["2356", "brick 4x6"],
+]
+
+[families.plates]
+parts = [
+    ["3024", "plate 1x1"], ["3023b", "plate 1x2"], ["3623", "plate 1x3"], ["3710", "plate 1x4"],
+    ["3666", "plate 1x6"], ["3460", "plate 1x8"], ["4477", "plate 1x10"],
+    ["3022", "plate 2x2"], ["3021", "plate 2x3"], ["3020", "plate 2x4"], ["3795", "plate 2x6"],
+    ["3034", "plate 2x8"], ["3832", "plate 2x10"],
+    ["3031", "plate 4x4"], ["3032", "plate 4x6"], ["3035", "plate 4x8"],
+    ["3958", "plate 6x6"], ["3036", "plate 6x8"], ["41539", "plate 8x8"],
+]
+
+[families.tiles]   # smooth top, no studs; engine titles these "with groove"
+parts = [
+    ["3070b", "tile 1x1"], ["3069b", "tile 1x2"], ["63864", "tile 1x3"], ["2431", "tile 1x4"],
+    ["6636", "tile 1x6"], ["4162", "tile 1x8"], ["3068b", "tile 2x2"], ["26603", "tile 2x3"],
+    ["87079", "tile 2x4"], ["1751", "tile 4x4"],
+]
+
+[families.slopes]
+parts = [
+    ["3040b", "slope 45 2x1"], ["3039", "slope 45 2x2"], ["3038", "slope 45 2x3"], ["3037", "slope 45 2x4"],
+    ["3665a", "slope 45 2x1 inverted"], ["3660b", "slope 45 2x2 inverted"],
+    ["4286", "slope 33 3x1"], ["3298", "slope 33 3x2"], ["4161", "slope 33 3x3"],
+    ["3747b", "slope 33 3x2 inverted"],
+    ["54200", "cheese slope 1x1"], ["85984", "cheese slope 1x2"],
+]
+
+[families.round]
+parts = [
+    ["3062b", "round brick 1x1"], ["3941", "round brick 2x2"], ["6141", "round plate 1x1"],
+    ["18674", "round plate 2x2"], ["98138", "round tile 1x1"], ["14769", "round tile 2x2"],
+]
+
+# Rules for `bmag inventory` (a palette from the sets you own). Each can be changed with a flag.
+# The result is the basic shapes (the families above) AND what you own, in the colours you own.
+[inventory]
+shapes = "basic"         # "basic": only the shapes listed above; "all": any part the engine can place
+colours = "owned"        # "owned": any colour you own that the engine knows; "basic": only the colours listed above
+min_count = 1            # drop part-and-colour rows with fewer pieces than this; 1 keeps everything you own
+top_colours = 0          # keep only the K colours with most pieces; 0 = off
+include_spares = false   # spare parts in a set are skipped
+include_printed = false  # printed parts are dropped; true counts them as their plain shape

@@ -54,6 +54,13 @@ modules and objects as attributes. We block the ones we know of; we cannot promi
   it is checked first, with the same limits as above).
 - Read `runs/<run>/build.py` before sharing a run folder, and never share `.env`.
 
+### The Claude Code skill
+
+With the skill (`plugin/skills/brickmagination/`), Claude Code writes the build script instead of an API model. The skill's
+`check`, `finish`, `review` and `instructions` commands run it with the same static check, scrubbed environment and timeout as
+above. Claude Code can also run commands itself, under the permission mode you choose there. Prompt injection through an
+untrusted prompt or reference image is still possible, so the advice below applies unchanged.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's private vulnerability reporting (the repository's Security tab, "Report a

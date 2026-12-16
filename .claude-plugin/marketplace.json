@@ -1,0 +1,13 @@
+{
+  "name": "brickmagination",
+  "owner": {
+    "name": "purpleCowOnWheels"
+  },
+  "plugins": [
+    {
+      "name": "brickmagination",
+      "source": "./plugin",
+      "description": "Design a basic-brick LEGO-compatible model from a description or image, check it with a physics engine, and make an instructions PDF. No API key."
+    }
+  ]
+}

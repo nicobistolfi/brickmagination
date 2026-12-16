@@ -51,6 +51,21 @@ part cap is lowered to the total pieces in the file.
   group it started. `lpub_batch.py` renders many views per launch.
 - **`palette.py`** and `src/brickmagination/data/basic_palette.toml` define "basic": the allowed parts and twelve colours.
 
+## The Claude Code skill
+
+`plugin/skills/brickmagination/` is a self-contained skill, published as a plugin through `.claude-plugin/marketplace.json`
+(and linked into `.claude/skills/` for work in this repository). Claude plays the model's part in `agent.py`. `skill.py` turns
+the three loop tools into commands. `write_build` becomes Claude editing `build.py` and running `check`, which uses the same
+guard, the same scrubbed `engine.run_build_script`, and the same report and validity rule (`buildtools.py`, shared with
+`agent.py`). `view` becomes `view`: the same LPub3D renders, tiled into one PNG that Claude reads. `finish` becomes `finish`.
+`new` makes the run folder and `guide` prints the brief format and the rules from `prompts.py`, without the API tool section.
+The run folder layout is the same, so `instructions` and `review` work unchanged.
+
+`scripts/sync_skill.py` copies the modules the skill needs into `scripts/brickmagination/` (none of the provider adapters or
+the API loop, except `providers.py` for the Rebrickable download). It also writes `scripts/bmag.py`, whose PEP 723 header
+repeats the dependencies from `pyproject.toml`. Subprocess runners start with `python -I`, so they append the package's parent
+folder to `sys.path` (`engine.PATH_PRELUDE`) to find the bundled copy.
+
 ## Design rules
 
 - The model never writes coordinates directly; the engine decides what is valid.
