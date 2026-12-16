@@ -476,3 +476,25 @@ def test_a_brief_with_unexpected_types_does_not_stop_the_run(tmp_path, level, ca
     assert r["stop_reason"] == "finished" and r["valid"]
     err = capsys.readouterr().err
     assert ("debug: brief:" in err and "masses" not in err.split("debug: brief:")[1].splitlines()[0]) if level == "debug" else err == ""
+
+
+def test_debug_lines_list_every_engine_issue_while_the_model_sees_twelve(tmp_path, monkeypatch, capsys):
+    """The model gets the first 12 issues plus an omitted count; the debug log gets all of them."""
+    from brickmagination.engine import RunResult
+    from brickmagination.progress import set_level
+
+    issues = [f"issue number {i:02d}" for i in range(20)]
+    report = {"ok": False, "parts": 5, "components": 1, "issues": issues, "stats": {}}
+    monkeypatch.setattr(agent, "run_build_script", lambda *a, **k: RunResult(0, "", "", dict(report)))
+    set_level("debug")
+    try:
+        prov = Fake(BRIEF, call("write_build", code=GOOD))
+        r = run_build("a test", "fake-model", provider=prov, run_dir=tmp_path / "run", max_turns=1)
+    finally:
+        set_level(None)
+    seen = json.loads((tmp_path / "run" / "report_01.json").read_text())
+    assert len(seen["issues"]) == 12 and seen["issues_omitted"] == 8
+    err = capsys.readouterr().err
+    assert "5 parts, 20 issue(s), e.g. issue number 00" in err
+    assert all(f"debug:     - issue number {i:02d}" in err for i in range(20))
+    assert r["stop_reason"] == "max_turns"

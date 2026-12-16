@@ -116,6 +116,7 @@ class Run:
         res = run_build_script(script, self.dir / "palette.json", timeout=self.script_timeout, mpd_path=mpd,
                                cwd=self.dir, scrub_env=True)
         s.script, s.mpd = code, (mpd if mpd.exists() else None)
+        all_issues: list[str] = []  # the full engine report, for the progress lines
         if res.report is None:
             s.report = None
             err = "\n".join(ln for ln in res.stderr.splitlines() if not ln.startswith("pybullet build time"))
@@ -133,15 +134,21 @@ class Run:
             if len(issues) > 12:
                 out["issues_omitted"] = len(issues) - 12
             if rep["parts"] > self.max_parts:
-                out["issues"].append(f"over the part cap: {rep['parts']} parts, cap is {self.max_parts}")
+                over = f"over the part cap: {rep['parts']} parts, cap is {self.max_parts}"
+                out["issues"].append(over)
+                all_issues = [*issues, over]
+            else:
+                all_issues = list(issues)
             out["stats"] = rep["stats"]
             if is_valid(rep, self.max_parts):
                 s.best = {"version": n, "script": code, "mpd": mpd, "report": rep}
         (self.dir / f"report_{n:02d}.json").write_text(json.dumps(out, indent=1))
-        self._progress_build(n, mode, out)
+        self._progress_build(n, mode, out, all_issues)
         return json.dumps(out)
 
-    def _progress_build(self, n: int, mode: str, out: dict) -> None:
+    def _progress_build(self, n: int, mode: str, out: dict, all_issues: list[str]) -> None:
+        """Progress lines for one write_build. `out` is what the model sees (issues cut to 12, each clipped); `all_issues` is
+        the full engine report, so the count and the debug lines are complete."""
         how = "" if mode == "replace" else f" ({mode})"
         if "traceback_tail" in out:
             last = next((ln.strip() for ln in reversed(out["traceback_tail"].splitlines()) if ln.strip()), "no detail")
@@ -151,11 +158,10 @@ class Run:
         elif out["ok"]:
             progress(self.model, f"  build v{n}{how}: VALID, {out['parts']} parts (cap {out['part_cap']})")
         else:
-            first = out["issues"][0][:140] if out["issues"] else "not one connected piece"
-            count = len(out["issues"]) + out.get("issues_omitted", 0)
-            progress(self.model, f"  build v{n}{how}: {out['parts']} parts, {count} issue(s), e.g. {first}")
-            for issue in out["issues"]:
-                debug(self.model, f"    - {issue[:200]}")
+            first = all_issues[0][:140] if all_issues else "not one connected piece"
+            progress(self.model, f"  build v{n}{how}: {out['parts']} parts, {len(all_issues)} issue(s), e.g. {first}")
+            for issue in all_issues:
+                debug(self.model, f"    - {issue}")
 
     def call_tool(self, c) -> tuple[str, list, bool]:
         """Run one tool call: (text for the model, images, finished). Arguments of the wrong type are a tool error."""
