@@ -18,6 +18,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 from pypdf import PdfReader, PdfWriter
 
 from . import lpub, lpub_batch
+from .progress import say, seconds
 
 RENDER = 1600  # side of the square step renders in pixels
 DEFAULT_CAP = 8
@@ -279,6 +280,7 @@ def part_thumbnail(stem: str, color: int, cache: Path, work: Path, timeout: floa
     png = cache / f"{stem}_{color}.png"
     seconds = 0.0
     if not png.exists():
+        say("instructions", f"part {stem} (colour {colour_name(color)}) was not in the batch: rendering it alone...", "debug")
         cache.mkdir(parents=True, exist_ok=True)
         one = work / f"part_{stem}_{color}.mpd"
         one.write_text(f"0 FILE p.ldr\n0 p\n1 {color} 0 0 0 1 0 0 0 1 0 0 0 1 {stem}.dat\n0 NOFILE\n")
@@ -320,6 +322,7 @@ def _single_step_renders(flat, steps, title, camera, work: Path, timeout: float)
     """One launch per picture: the model up to each step, and each step's parts alone."""
     renders, news, seconds = [], [], []
     for n, step in enumerate(steps, 1):
+        say("instructions", f"  step picture {n}/{len(steps)}...")
         mpd = work / f"step_{n}.mpd"
         mpd.write_text(emit_mpd(flat, steps[:n], title, with_steps=False))
         png = work / f"step_{n}.png"
@@ -346,14 +349,20 @@ def _prime_thumbnails(flat, steps, cache: Path, work: Path, timeout: float) -> f
     need = sorted({(flat[i].stem, flat[i].color) for step in steps for i in step.parts})
     todo = [(s, c) for s, c in need if not (cache / f"{s}_{c}.png").exists()]
     if not todo:
+        say("instructions", f"part pictures: all {len(need)} already cached")
         return 0.0
+    say("instructions", f"rendering {len(todo)} part picture(s) for the parts lists ({len(need) - len(todo)} cached)...")
     t0 = time.perf_counter()
     try:
         items = [(s, c, tuple(np.array(v, float) for v in catalog.measure(s))) for s, c in todo]
         sheet = lpub_batch.thumbnail_sheet(items, work=work, timeout=timeout)
     except (lpub_batch.BatchError, OSError, KeyError, ValueError) as e:
-        print(f"batch thumbnails failed ({e}); rendering parts one at a time", file=sys.stderr)
+        say("instructions", f"batch part pictures failed ({e}); rendering parts one at a time", "warning")
         return time.perf_counter() - t0
+    missing = len(todo) - len(sheet)
+    if missing:
+        say("instructions", f"the batch made {len(sheet)} of {len(todo)} part pictures; the other {missing} are rendered "
+                            "one at a time while the pages are laid out (a few seconds each)", "warning")
     cache.mkdir(parents=True, exist_ok=True)
     for (s, c), img in sheet.items():
         white = Image.new("RGB", img.size, "white")
@@ -371,12 +380,15 @@ def build_booklet(flat, steps, title: str, cover_png: Path, pdf: Path, out: Path
     W, H = size
     camera = fixed_camera(flat, angles)
     timings = {"steps": []}
+    say("instructions", f"rendering {len(steps)} step pictures in one LPub3D batch...")
+    t0 = time.perf_counter()
     try:
         renders, news, batch_seconds = _batch_step_renders(flat, steps, title, camera, work, timeout)
         timings["steps"] = [batch_seconds]
         timings["batched"] = True
+        say("instructions", f"step pictures done in {seconds(time.perf_counter() - t0)}")
     except (lpub_batch.BatchError, OSError) as e:  # wrong picture count or a failed launch: do it one picture at a time
-        print(f"batch render failed ({e}); falling back to one launch per picture", file=sys.stderr)
+        say("instructions", f"batch step render failed ({e}); falling back to one LPub3D launch per picture", "warning")
         renders, news, timings["steps"] = _single_step_renders(flat, steps, title, camera, work, timeout)
         timings["batched"] = False
     boxes = [b for b in map(_ink_box, renders) if b]
@@ -396,8 +408,10 @@ def build_booklet(flat, steps, title: str, cover_png: Path, pdf: Path, out: Path
     free = min(H - (50 + rows * 240 + 20) - 100 for _, rows in layouts)
     # one scale for every step, from the smallest free area (the parts strip varies by step)
     scale = min((W - 120) / (union[2] - union[0]), free / (union[3] - union[1]))
+    say("instructions", f"laying out {len(steps) + 1} pages...")
     for n, (step, render) in enumerate(zip(steps, renders), 1):
         parts_in_step, rows = layouts[n - 1]
+        say("instructions", f"  page {n + 1}/{len(steps) + 1} (step {n})")
         page = Image.new("RGB", size, "white")
         d = ImageDraw.Draw(page)
         d.text((60, 40), str(n), font=big, fill="#1a1a1a")
@@ -417,6 +431,7 @@ def build_booklet(flat, steps, title: str, cover_png: Path, pdf: Path, out: Path
         page.paste(view, ((W - view.width) // 2, top + (H - top - 100 - view.height) // 2))
         d.text((W - 90, H - 70), str(n + 1), font=small, fill="#555555")
         pages.append(page)
+    say("instructions", f"writing {pdf.name}...")
     pages[0].save(pdf, "PDF", resolution=150, save_all=True, append_images=pages[1:])
     timings["total_pages"] = len(pages)
     return timings
@@ -439,6 +454,7 @@ def make_instructions(model, out_dir, title: str, reference_image=None, *, cap: 
     work.mkdir(exist_ok=True)
 
     flat, steps = order_steps(model, cap)
+    say("instructions", f"{len(flat)} parts split into {len(steps)} building steps")
     mpd = out / f"{slug}.mpd"
     text = emit_mpd(flat, steps, title, angles=angles, scale=scale)
     mpd.write_text(text)
@@ -448,7 +464,8 @@ def make_instructions(model, out_dir, title: str, reference_image=None, *, cap: 
     full.write_text(emit_mpd(flat, steps, title, angles=angles, scale=scale, with_steps=False))
 
     timings, pngs = {}, {}
-    for view in views:
+    for k, view in enumerate(views, 1):
+        say("instructions", f"rendering cover picture {k}/{len(views)} ({view})...")
         pngs[view] = work / f"view_{view}.png"
         timings[f"render_{view}"] = lpub.render_png(full, pngs[view], viewpoint=view, work=work, timeout=timeout).seconds
     pdf = out / f"{slug}_instructions.pdf"

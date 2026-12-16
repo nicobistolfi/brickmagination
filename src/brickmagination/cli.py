@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .agent import run_build, slugify
+from .progress import progress
 from .providers import safe_model
 
 
@@ -138,7 +139,13 @@ def _main(argv: list[str] | None = None) -> int:
     mp.add_argument("--palette", default=None, metavar="FILE|mine", help="use only the bricks in this palette.json (made by `bmag inventory`); `mine` means inventory/palette.json. --stock still caps each part and colour")
     mp.add_argument("--out", default="runs")
     mp.add_argument("--no-instructions", action="store_true", help="skip the PDF")
+    from .progress import ENV_VAR, LEVELS, set_level
+
+    for p in sub.choices.values():
+        p.add_argument("--log-level", choices=LEVELS, default=None,
+                       help=f"progress lines on stderr: quiet, warning, info (default) or debug; or set {ENV_VAR}")
     a = ap.parse_args(argv)
+    set_level(a.log_level)
     if getattr(a, "palette", None):  # fail before any model call
         from .palette import palette_for
 
@@ -200,7 +207,7 @@ def _main(argv: list[str] | None = None) -> int:
         r = run_build(a.prompt, model, run_dir=d, **kw)
         r["_dir"] = safe_model(model)
         results.append(r)
-        print(_row(r), file=sys.stderr)
+        progress("compare", _row(r))
     write_comparison(folder, a.prompt, results)
     print(folder / "comparison.md")
     return 0

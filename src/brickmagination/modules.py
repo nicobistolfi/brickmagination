@@ -28,6 +28,7 @@ from .brief import parse_json
 from .engine import NONCE_PRELUDE, NONCE_VAR, new_marker, report_from, run_build_script, scrubbed_env
 from .guard import GuardUnavailable
 from .palette import palette_for, pieces_available, summary, write_palette_data
+from .progress import progress, warning
 from .providers import Provider, ProviderError, cap_mult, estimate_cost, make_provider, safe_model
 
 RESERVE_FRACTION = 0.20   # held back for joining
@@ -620,7 +621,7 @@ def run_modules(prompt: str, model: str, *, max_parts: int = 150, max_cost: floa
     pdata = palette_for(stock, palette)
     write_palette_data(run_dir / "palette.json", pdata)
     if (avail := pieces_available(pdata)) is not None and max_parts > avail:
-        print(f"[{model}] part cap {max_parts} lowered to the {avail} pieces the palette holds", file=sys.stderr)
+        warning(model, f"part cap {max_parts} lowered to the {avail} pieces the palette holds")
         max_parts = avail
     provider = provider or make_provider(model)
     result: dict = {"model": model, "prompt": prompt, "run_dir": str(run_dir), "mode": "by-components", "valid": False,
@@ -642,7 +643,7 @@ def run_modules(prompt: str, model: str, *, max_parts: int = 150, max_cost: floa
         (run_dir / "result.json").write_text(json.dumps(result, indent=1, default=str))
         return result
 
-    print(f"[{model}] modules: part cap {max_parts}, cost cap ${max_cost:.2f}", file=sys.stderr)
+    progress(model, f"modules: part cap {max_parts}, cost cap ${max_cost:.2f}")
     try:
         plan, pi, po, first_errs = make_plan(provider, prompt, summary(pdata), max_parts,
                                              deadline=started + wall_clock)
@@ -676,7 +677,7 @@ def run_modules(prompt: str, model: str, *, max_parts: int = 150, max_cost: floa
             result["stop_reason"] = "budget_exhausted"
             result["error"] = f"no budget left for module {m['name']}"
             return save()
-        print(f"[modules] {m['name']} ({i + 1}/{len(mods)}): cap ${cap_usd:.2f}, parts <= {caps[i]}", file=sys.stderr)
+        progress("modules", f"{m['name']} ({i + 1}/{len(mods)}): cap ${cap_usd:.2f}, parts <= {caps[i]}")
         rec = build_module(plan, m, provider, model, run_dir / "modules" / m["name"], cap_parts=caps[i], cost_cap=cap_usd,
                            reserve_draw=draw, max_turns=max_turns, wall_clock=wall_clock, max_renders=max_renders,
                            stock=stock, max_total_tokens=max_total_tokens, enforce_bbox=enforce_bbox, palette=pdata)
@@ -696,8 +697,8 @@ def run_modules(prompt: str, model: str, *, max_parts: int = 150, max_cost: floa
             mv.update({"reserve_draw_allowed": round(rec["reserve_draw_usd"], 4), "reserve_spent": round(ext_cost, 4),
                        "reserve_after": round(reserve, 4)})
         result["pool_movements"].append(mv)
-        print(f"[modules] {m['name']}: valid={rec['valid']} parts={rec['parts']} turns={rec['turns']} "
-              f"${rec['cost_usd']:.2f} {rec['seconds']}s", file=sys.stderr)
+        progress("modules", f"{m['name']}: valid={rec['valid']} parts={rec['parts']} turns={rec['turns']} "
+                            f"${rec['cost_usd']:.2f} {rec['seconds']}s")
         save()
         if not rec["valid"]:
             result.update({"stop_reason": "module_failed", "error": f"module {m['name']} has no valid build"})
@@ -727,6 +728,5 @@ def run_modules(prompt: str, model: str, *, max_parts: int = 150, max_cost: floa
             pass
     result["final_home_render"] = "final_home.png" if (run_dir / "final_home.png").exists() else None
     result["final_issues"] = j.get("final_issues", [])
-    print(f"[modules] done: valid={result['valid']} parts={result['parts']} join_first_time={j['first_time_valid']}",
-          file=sys.stderr)
+    progress("modules", f"done: valid={result['valid']} parts={result['parts']} join_first_time={j['first_time_valid']}")
     return save()

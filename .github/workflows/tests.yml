@@ -39,4 +39,4 @@ jobs:
           tests/test_agent.py tests/test_engine.py tests/test_engine_guards.py tests/test_guard.py tests/test_inventory.py
           tests/test_instructions.py tests/test_modules.py tests/test_palette.py tests/test_refine.py
           tests/test_review.py tests/test_setup.py tests/test_providers.py tests/test_booklet.py
-          tests/test_compare_providers.py tests/test_kit_stack.py tests/test_skill.py
+          tests/test_compare_providers.py tests/test_kit_stack.py tests/test_skill.py tests/test_progress.py

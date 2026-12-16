@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
+from .progress import warning
+
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
@@ -380,6 +382,8 @@ class Gemini:
             if deadline is not None and time.time() + 2 * 2**attempt >= deadline:
                 last += " (wall-clock deadline reached, not retrying)"
                 break
+            warning(self.model, f"request failed ({last.split(':', 1)[0][:40]}); retrying in {2 * 2**attempt}s "
+                    f"(attempt {attempt + 2} of {self.retries + 1})")
             time.sleep(2 * 2**attempt)
         raise ProviderError(f"{self.model}: {redact(last, self._key)}")
 

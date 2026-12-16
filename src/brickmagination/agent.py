@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import re
 import shutil
-import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -20,6 +19,7 @@ from .brief import make_brief
 from .engine import run_build_script
 from .guard import GuardUnavailable
 from .palette import palette_for, pieces_available, summary, write_palette_data
+from .progress import debug, enabled, progress, seconds, warning
 from .prompts import BUILD_SYSTEM
 from .providers import (ApiKeyError, Provider, ProviderError, Turn, call_token_limit, cap_mult, default_call_tokens,
                         estimate_cost, make_provider, safe_model)
@@ -116,6 +116,7 @@ class Run:
         res = run_build_script(script, self.dir / "palette.json", timeout=self.script_timeout, mpd_path=mpd,
                                cwd=self.dir, scrub_env=True)
         s.script, s.mpd = code, (mpd if mpd.exists() else None)
+        all_issues: list[str] = []  # the full engine report, for the progress lines
         if res.report is None:
             s.report = None
             err = "\n".join(ln for ln in res.stderr.splitlines() if not ln.startswith("pybullet build time"))
@@ -133,12 +134,34 @@ class Run:
             if len(issues) > 12:
                 out["issues_omitted"] = len(issues) - 12
             if rep["parts"] > self.max_parts:
-                out["issues"].append(f"over the part cap: {rep['parts']} parts, cap is {self.max_parts}")
+                over = f"over the part cap: {rep['parts']} parts, cap is {self.max_parts}"
+                out["issues"].append(over)
+                all_issues = [*issues, over]
+            else:
+                all_issues = list(issues)
             out["stats"] = rep["stats"]
             if is_valid(rep, self.max_parts):
                 s.best = {"version": n, "script": code, "mpd": mpd, "report": rep}
         (self.dir / f"report_{n:02d}.json").write_text(json.dumps(out, indent=1))
+        self._progress_build(n, mode, out, all_issues)
         return json.dumps(out)
+
+    def _progress_build(self, n: int, mode: str, out: dict, all_issues: list[str]) -> None:
+        """Progress lines for one write_build. `out` is what the model sees (issues cut to 12, each clipped); `all_issues` is
+        the full engine report, so the count and the debug lines are complete."""
+        how = "" if mode == "replace" else f" ({mode})"
+        if "traceback_tail" in out:
+            last = next((ln.strip() for ln in reversed(out["traceback_tail"].splitlines()) if ln.strip()), "no detail")
+            progress(self.model, f"  build v{n}{how}: script failed: {last[:160]}  -> the model will fix it")
+            for ln in out["traceback_tail"].strip().splitlines()[-8:]:
+                debug(self.model, f"    | {ln[:200]}")
+        elif out["ok"]:
+            progress(self.model, f"  build v{n}{how}: VALID, {out['parts']} parts (cap {out['part_cap']})")
+        else:
+            first = all_issues[0][:140] if all_issues else "not one connected piece"
+            progress(self.model, f"  build v{n}{how}: {out['parts']} parts, {len(all_issues)} issue(s), e.g. {first}")
+            for issue in all_issues:
+                debug(self.model, f"    - {issue}")
 
     def call_tool(self, c) -> tuple[str, list, bool]:
         """Run one tool call: (text for the model, images, finished). Arguments of the wrong type are a tool error."""
@@ -159,6 +182,7 @@ class Run:
             return text, images, False
         if c.name == "finish":
             problem = self.finish_problem()
+            progress(self.model, "  finish: accepted" if not problem else f"  finish refused: {problem.splitlines()[0][:140]}")
             return ("finish REFUSED: " + problem, [], False) if problem else ("Accepted.", [], True)
         return f"unknown tool {c.name!r}; available: write_build, view, finish", [], False
 
@@ -170,12 +194,16 @@ class Run:
         if s.views >= self.max_renders:
             return f"no renders left ({self.max_renders} per run). No more renders: work from the engine report and finish.", []
         s.views += 1
+        progress(self.model, f"  rendering v{s.version} from {', '.join(angles)} with LPub3D "
+                             f"(render {s.views}/{self.max_renders})...")
         done, errors = [], []
         for a in angles:
             png = self.dir / "renders" / f"v{s.version:02d}_{a}.png"
             try:
+                t = time.time()
                 render(s.mpd, png, a)
                 done.append((a, png))
+                debug(self.model, f"    {a} view rendered in {seconds(time.time() - t)}")
             except RuntimeError as e:
                 errors.append(f"{a}: {e}")
         if not done:
@@ -214,6 +242,12 @@ class Run:
         else:
             f["tokens"] = (self.tin + self.tout) / self.max_total_tokens
         return f
+
+    def money_text(self) -> str:
+        """'est. $0.42 of $3.00' (or tokens when the model has no known price), for progress lines."""
+        c = self.spent()
+        return f"est. ${c:.2f} of ${self.max_cost:.2f}" if c is not None else \
+            f"{self.tin + self.tout:,} of {self.max_total_tokens:,} tokens"
 
     def limits_text(self) -> str:
         c = self.spent()
@@ -286,9 +320,19 @@ class Run:
             if c is None and self.tin + self.tout >= self.max_total_tokens:
                 return "max_total_tokens"
             self.turns = turn_no
+            progress(self.model, f"turn {turn_no}/{self.max_turns}: waiting for the model "
+                                 f"(elapsed {seconds(time.time() - t0)}, {self.money_text()})...")
+            asked = time.time()
             turn = self.p.complete(BUILD_SYSTEM, msgs, TOOLS, max_output_tokens=self.call_tokens, deadline=deadline)
             self.tin += turn.input_tokens
             self.tout += turn.output_tokens
+            names = ", ".join(c.name for c in turn.calls) or "no tool call"
+            progress(self.model, f"turn {turn_no}: model replied in {seconds(time.time() - asked)} "
+                                 f"({turn.output_tokens:,} tokens out) -> {names}")
+            debug(self.model, f"  tokens this turn: {turn.input_tokens:,} in / {turn.output_tokens:,} out; run total "
+                              f"{self.tin:,} in / {self.tout:,} out; stop reason {turn.stop_reason}")
+            if not turn.calls and turn.text:
+                debug(self.model, f"  model text without a tool call: {turn.text.strip()[:200]}")
             msgs.append({"role": "assistant", "turn": turn})
             self._log(_jsonable_turn(turn))
             if not turn.calls:
@@ -356,6 +400,14 @@ def finalize(run_dir: Path, run: Run, brief: dict | None, stop: str, started: fl
     return result
 
 
+STOP_TEXT = {  # stop_reason -> words for the progress line
+    "finished": "the model called finish", "max_turns": "turn limit reached", "max_cost": "cost cap reached",
+    "max_total_tokens": "token cap reached", "max_output_tokens": "output-token cap reached",
+    "wall_clock": "wall-clock limit reached", "no_tool_calls": "the model stopped using its tools",
+    "interrupted": "interrupted (Ctrl-C)", "error": "stopped by an error",
+}
+
+
 def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_parts: int | None = None, stock: int | None = None,
               palette: str | Path | None = None, out: str | Path = "runs", provider: Provider | None = None, run_dir: Path | None = None,
               max_turns: int = 25, max_output_tokens: int = 250_000, wall_clock: float = 1800,
@@ -365,7 +417,7 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     started = time.time()
     call_tokens, limit = call_tokens or default_call_tokens(model), call_token_limit(model)
     if limit and call_tokens > limit:
-        print(f"[{model}] --max-call-tokens {call_tokens} is over the model's limit; using {limit}", file=sys.stderr)
+        warning(model, f"--max-call-tokens {call_tokens} is over the model's limit; using {limit}")
         call_tokens = limit
     if run_dir is None:
         run_dir = Path(out) / f"{datetime.now():%Y%m%d-%H%M%S}-{slugify(prompt or 'image')}-{safe_model(model)}"
@@ -382,21 +434,34 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     user_cap = max_parts
     max_parts = max_parts or HARD_CAP
     if avail is not None and max_parts > avail:
-        print(f"[{model}] part cap {max_parts} lowered to the {avail} pieces the palette holds", file=sys.stderr)
+        warning(model, f"part cap {max_parts} lowered to the {avail} pieces the palette holds")
         max_parts = avail
     run = Run(provider, prompt, run_dir, image=img, max_parts=max_parts, stock=stock, max_turns=max_turns,
               max_output_tokens=max_output_tokens, wall_clock=wall_clock, max_cost=max_cost,
               max_total_tokens=max_total_tokens, max_renders=max_renders, model=model, call_tokens=call_tokens,
               palette=pdata)
-    print(f"[{model}] caps: {run.limits_text()}; output tokens {max_output_tokens:,}", file=sys.stderr)
+    progress(model, f"caps: {run.limits_text()}; output tokens {max_output_tokens:,}")
+    progress(model, f"run folder: {run_dir}")
     brief, stop, error = None, "error", ""
     try:
+        progress(model, "planning: asking the model for a design brief...")
         brief, bt = make_brief(provider, prompt, img, summary(pdata), max_parts,
                               deadline=started + wall_clock)
         run.tin, run.tout = bt.input_tokens, bt.output_tokens
         (run_dir / "brief.json").write_text(json.dumps(brief, indent=1))
         if user_cap is None:  # the cap follows the brief's target unless the caller fixed one
             run.max_parts = cap_from_brief(brief, limit=avail)
+        subject = brief.get("subject") if isinstance(brief.get("subject"), str) else ""
+        target = brief.get("target_parts")
+        if enabled("debug"):  # the brief is whatever JSON object the model sent: describe it without assuming types
+            masses = brief.get("masses")
+            debug(model, "brief: " + json.dumps({k: brief[k] for k in ("size_studs", "height_plates", "symmetry", "target_parts")
+                                                 if k in brief}, default=str)[:300]
+                  + (f", {len(masses)} masses" if isinstance(masses, list) else ""))
+        progress(model, f"brief ready in {seconds(time.time() - started)}"
+                        + (f": {subject[:80]}" if subject else "")
+                        + (f", aiming for ~{target} parts" if isinstance(target, (int, float)) else "")
+                        + f" (cap {run.max_parts}). Building...")
         run._log({"role": "brief", **{k: v for k, v in _jsonable_turn(bt).items() if k != "role"}})
         stop = run.run(brief)
     except (ApiKeyError, GuardUnavailable):
@@ -411,6 +476,9 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
         stop = "interrupted"
     finally:
         run.transcript.close()
+    if error:
+        warning(model, f"the run stopped on an error: {error.splitlines()[0][:200] if error else ''}")
+    progress(model, f"build loop ended: {STOP_TEXT.get(stop, stop)}. Saving the best valid version and a final render...")
     r = finalize(run_dir, run, brief, stop, started, model, error)
     # what the adapter actually sent (None: nothing, the provider default applied), and what was asked for
     r["reasoning"] = getattr(provider, "reasoning", getattr(provider, "thinking_level", reasoning))
@@ -418,8 +486,7 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
     if palette is not None:
         r["palette_file"], r["pieces_available"] = str(palette), avail
     (run_dir / "result.json").write_text(json.dumps(r, indent=1))
-    print(f"[{model}] done: valid={r['valid']} stop={r['stop_reason']} parts={r['parts']} turns={r['turns']} "
+    progress(model, f"done: valid={r['valid']} stop={r['stop_reason']} parts={r['parts']} turns={r['turns']} "
           f"tokens {r['input_tokens']:,} in / {r['output_tokens']:,} out, est ${r['est_cost_usd'] if r['est_cost_usd'] is not None else '?'} "
-          f"(cap basis ${r['est_cost_capped_basis_usd'] if r['est_cost_capped_basis_usd'] is not None else '?'}), {r['seconds']}s",
-          file=sys.stderr)
+          f"(cap basis ${r['est_cost_capped_basis_usd'] if r['est_cost_capped_basis_usd'] is not None else '?'}), {r['seconds']}s")
     return r

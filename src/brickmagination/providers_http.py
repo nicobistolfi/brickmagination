@@ -14,6 +14,7 @@ import urllib.request
 from typing import Callable
 
 from . import providers
+from .progress import warning
 from .providers import ApiKeyError, ProviderError, attempt_timeout, check_base_url, redact
 
 TRANSIENT = (429, 500, 502, 503, 504, 529)  # 529 is Anthropic's "overloaded"
@@ -56,6 +57,8 @@ def post_json(url: str, headers: dict, body: dict, *, timeout: float = 900, retr
         if deadline is not None and time.time() + 2 * 2**attempt >= deadline:
             last += " (wall-clock deadline reached, not retrying)"
             break
+        warning(label or 'api', f"request failed ({last.split(':', 1)[0][:40]}); retrying in {2 * 2**attempt}s "
+                f"(attempt {attempt + 2} of {retries + 1})")
         time.sleep(2 * 2**attempt)
     raise ProviderError(f"{label}: {redact(last, secret)}")
 

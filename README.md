@@ -87,6 +87,17 @@ uv run brickmagination run "a small yellow duck" --max-parts 60
 for anything that fails, and makes no API call. `run` writes a folder under `runs/` and prints its result as JSON; open the PDF in
 it.
 
+While it works, `run` prints timestamped progress lines on stderr: the brief, each model turn (with the estimated cost so far),
+each build version (valid, or its first problem), renders, and every stage of the instructions PDF, page by page. The JSON
+result still goes to stdout alone. Choose how much you see with `--log-level` on any command (or `BRICKMAGINATION_LOG_LEVEL`):
+
+| Level | Shows |
+|---|---|
+| `quiet` | nothing (fatal errors and the JSON result are still printed) |
+| `warning` | only what went wrong or was changed for you: retries, fallbacks, lowered caps |
+| `info` (default) | warnings plus every stage, model turn, build version and PDF page |
+| `debug` | info plus details: token counts per turn, every engine issue, render timings, parts rendered outside the batch |
+
 A larger build needs a higher part cap and a higher spending cap; the defaults stop small:
 
 ```
