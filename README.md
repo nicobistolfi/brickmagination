@@ -87,6 +87,10 @@ uv run brickmagination run "a small yellow duck" --max-parts 60
 for anything that fails, and makes no API call. `run` writes a folder under `runs/` and prints its result as JSON; open the PDF in
 it.
 
+While it works, `run` prints timestamped progress lines on stderr: the brief, each model turn (with the estimated cost so far),
+each build version (valid, or its first problem), renders, and every stage of the instructions PDF, page by page. The JSON
+result still goes to stdout alone. Set `BRICKMAGINATION_QUIET=1` to turn the progress lines off.
+
 A larger build needs a higher part cap and a higher spending cap; the defaults stop small:
 
 ```

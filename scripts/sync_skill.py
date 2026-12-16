@@ -23,7 +23,7 @@ PKG = SKILL / "scripts" / "brickmagination"
 # What the skill commands import (skill.py and what it reaches). providers.py is only there for inventory.py's Rebrickable
 # download (its redirect-refusing opener and .env reader); nothing in the skill calls a model.
 MODULES = ("skill", "buildtools", "engine", "guard", "kit", "palette", "prompts", "lpub", "lpub_batch", "instructions",
-           "booklet", "review", "inventory", "providers", "doctor")
+           "booklet", "review", "inventory", "providers", "doctor", "progress")
 DATA = ("data/basic_palette.toml",)
 EXAMPLES = {"duck.py": "examples/duck/build.py", "castle-60.py": "examples/castle-60/build.py"}
 

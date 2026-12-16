@@ -20,6 +20,7 @@ from .brief import make_brief
 from .engine import run_build_script
 from .guard import GuardUnavailable
 from .palette import palette_for, pieces_available, summary, write_palette_data
+from .progress import progress, seconds
 from .prompts import BUILD_SYSTEM
 from .providers import (ApiKeyError, Provider, ProviderError, Turn, call_token_limit, cap_mult, default_call_tokens,
                         estimate_cost, make_provider, safe_model)
@@ -138,7 +139,20 @@ class Run:
             if is_valid(rep, self.max_parts):
                 s.best = {"version": n, "script": code, "mpd": mpd, "report": rep}
         (self.dir / f"report_{n:02d}.json").write_text(json.dumps(out, indent=1))
+        self._progress_build(n, mode, out)
         return json.dumps(out)
+
+    def _progress_build(self, n: int, mode: str, out: dict) -> None:
+        how = "" if mode == "replace" else f" ({mode})"
+        if "traceback_tail" in out:
+            last = next((ln.strip() for ln in reversed(out["traceback_tail"].splitlines()) if ln.strip()), "no detail")
+            progress(self.model, f"  build v{n}{how}: script failed: {last[:160]}  -> the model will fix it")
+        elif out["ok"]:
+            progress(self.model, f"  build v{n}{how}: VALID, {out['parts']} parts (cap {out['part_cap']})")
+        else:
+            first = out["issues"][0][:140] if out["issues"] else "not one connected piece"
+            count = len(out["issues"]) + out.get("issues_omitted", 0)
+            progress(self.model, f"  build v{n}{how}: {out['parts']} parts, {count} issue(s), e.g. {first}")
 
     def call_tool(self, c) -> tuple[str, list, bool]:
         """Run one tool call: (text for the model, images, finished). Arguments of the wrong type are a tool error."""
@@ -159,6 +173,7 @@ class Run:
             return text, images, False
         if c.name == "finish":
             problem = self.finish_problem()
+            progress(self.model, "  finish: accepted" if not problem else f"  finish refused: {problem.splitlines()[0][:140]}")
             return ("finish REFUSED: " + problem, [], False) if problem else ("Accepted.", [], True)
         return f"unknown tool {c.name!r}; available: write_build, view, finish", [], False
 
@@ -170,6 +185,8 @@ class Run:
         if s.views >= self.max_renders:
             return f"no renders left ({self.max_renders} per run). No more renders: work from the engine report and finish.", []
         s.views += 1
+        progress(self.model, f"  rendering v{s.version} from {', '.join(angles)} with LPub3D "
+                             f"(render {s.views}/{self.max_renders})...")
         done, errors = [], []
         for a in angles:
             png = self.dir / "renders" / f"v{s.version:02d}_{a}.png"
@@ -214,6 +231,12 @@ class Run:
         else:
             f["tokens"] = (self.tin + self.tout) / self.max_total_tokens
         return f
+
+    def money_text(self) -> str:
+        """'est. $0.42 of $3.00' (or tokens when the model has no known price), for progress lines."""
+        c = self.spent()
+        return f"est. ${c:.2f} of ${self.max_cost:.2f}" if c is not None else \
+            f"{self.tin + self.tout:,} of {self.max_total_tokens:,} tokens"
 
     def limits_text(self) -> str:
         c = self.spent()
@@ -286,9 +309,15 @@ class Run:
             if c is None and self.tin + self.tout >= self.max_total_tokens:
                 return "max_total_tokens"
             self.turns = turn_no
+            progress(self.model, f"turn {turn_no}/{self.max_turns}: waiting for the model "
+                                 f"(elapsed {seconds(time.time() - t0)}, {self.money_text()})...")
+            asked = time.time()
             turn = self.p.complete(BUILD_SYSTEM, msgs, TOOLS, max_output_tokens=self.call_tokens, deadline=deadline)
             self.tin += turn.input_tokens
             self.tout += turn.output_tokens
+            names = ", ".join(c.name for c in turn.calls) or "no tool call"
+            progress(self.model, f"turn {turn_no}: model replied in {seconds(time.time() - asked)} "
+                                 f"({turn.output_tokens:,} tokens out) -> {names}")
             msgs.append({"role": "assistant", "turn": turn})
             self._log(_jsonable_turn(turn))
             if not turn.calls:
@@ -356,6 +385,14 @@ def finalize(run_dir: Path, run: Run, brief: dict | None, stop: str, started: fl
     return result
 
 
+STOP_TEXT = {  # stop_reason -> words for the progress line
+    "finished": "the model called finish", "max_turns": "turn limit reached", "max_cost": "cost cap reached",
+    "max_total_tokens": "token cap reached", "max_output_tokens": "output-token cap reached",
+    "wall_clock": "wall-clock limit reached", "no_tool_calls": "the model stopped using its tools",
+    "interrupted": "interrupted (Ctrl-C)", "error": "stopped by an error",
+}
+
+
 def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_parts: int | None = None, stock: int | None = None,
               palette: str | Path | None = None, out: str | Path = "runs", provider: Provider | None = None, run_dir: Path | None = None,
               max_turns: int = 25, max_output_tokens: int = 250_000, wall_clock: float = 1800,
@@ -389,14 +426,22 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
               max_total_tokens=max_total_tokens, max_renders=max_renders, model=model, call_tokens=call_tokens,
               palette=pdata)
     print(f"[{model}] caps: {run.limits_text()}; output tokens {max_output_tokens:,}", file=sys.stderr)
+    progress(model, f"run folder: {run_dir}")
     brief, stop, error = None, "error", ""
     try:
+        progress(model, "planning: asking the model for a design brief...")
         brief, bt = make_brief(provider, prompt, img, summary(pdata), max_parts,
                               deadline=started + wall_clock)
         run.tin, run.tout = bt.input_tokens, bt.output_tokens
         (run_dir / "brief.json").write_text(json.dumps(brief, indent=1))
         if user_cap is None:  # the cap follows the brief's target unless the caller fixed one
             run.max_parts = cap_from_brief(brief, limit=avail)
+        subject = brief.get("subject") if isinstance(brief.get("subject"), str) else ""
+        target = brief.get("target_parts")
+        progress(model, f"brief ready in {seconds(time.time() - started)}"
+                        + (f": {subject[:80]}" if subject else "")
+                        + (f", aiming for ~{target} parts" if isinstance(target, (int, float)) else "")
+                        + f" (cap {run.max_parts}). Building...")
         run._log({"role": "brief", **{k: v for k, v in _jsonable_turn(bt).items() if k != "role"}})
         stop = run.run(brief)
     except (ApiKeyError, GuardUnavailable):
@@ -411,6 +456,7 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
         stop = "interrupted"
     finally:
         run.transcript.close()
+    progress(model, f"build loop ended: {STOP_TEXT.get(stop, stop)}. Saving the best valid version and a final render...")
     r = finalize(run_dir, run, brief, stop, started, model, error)
     # what the adapter actually sent (None: nothing, the provider default applied), and what was asked for
     r["reasoning"] = getattr(provider, "reasoning", getattr(provider, "thinking_level", reasoning))
