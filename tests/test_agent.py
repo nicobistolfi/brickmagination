@@ -458,3 +458,21 @@ def test_max_tokens_nudge_mentions_append(tmp_path):
     r, prov, _ = run(tmp_path, cut, call("write_build", code=GOOD), call("finish", summary="ok"))
     nudge = [m for m in prov.seen[-1] if m["role"] == "user"][-1]["text"]
     assert "mode 'append'" in nudge and r["valid"]
+
+
+@pytest.mark.parametrize("level", ["quiet", "debug"])
+def test_a_brief_with_unexpected_types_does_not_stop_the_run(tmp_path, level, capsys):
+    """The brief is any JSON object the model sent; logging it must never end the run, at any level."""
+    from brickmagination.progress import set_level
+
+    odd = Turn(text=json.dumps({"subject": 7, "target_parts": "lots", "masses": 3, "size_studs": {"w": [1, 2]}}),
+               input_tokens=10, output_tokens=5)
+    set_level(level)
+    try:
+        prov = Fake(odd, call("write_build", code=GOOD), call("finish", summary="done"))
+        r = run_build("a test", "fake-model", provider=prov, run_dir=tmp_path / "run")
+    finally:
+        set_level(None)
+    assert r["stop_reason"] == "finished" and r["valid"]
+    err = capsys.readouterr().err
+    assert ("debug: brief:" in err and "masses" not in err.split("debug: brief:")[1].splitlines()[0]) if level == "debug" else err == ""

@@ -19,7 +19,7 @@ from .brief import make_brief
 from .engine import run_build_script
 from .guard import GuardUnavailable
 from .palette import palette_for, pieces_available, summary, write_palette_data
-from .progress import debug, progress, seconds, warning
+from .progress import debug, enabled, progress, seconds, warning
 from .prompts import BUILD_SYSTEM
 from .providers import (ApiKeyError, Provider, ProviderError, Turn, call_token_limit, cap_mult, default_call_tokens,
                         estimate_cost, make_provider, safe_model)
@@ -447,8 +447,11 @@ def run_build(prompt: str, model: str, *, image: str | Path | None = None, max_p
             run.max_parts = cap_from_brief(brief, limit=avail)
         subject = brief.get("subject") if isinstance(brief.get("subject"), str) else ""
         target = brief.get("target_parts")
-        debug(model, "brief: " + json.dumps({k: brief.get(k) for k in ("size_studs", "height_plates", "symmetry", "target_parts")
-                                             if k in brief}) + f", {len(brief.get('masses') or [])} masses")
+        if enabled("debug"):  # the brief is whatever JSON object the model sent: describe it without assuming types
+            masses = brief.get("masses")
+            debug(model, "brief: " + json.dumps({k: brief[k] for k in ("size_studs", "height_plates", "symmetry", "target_parts")
+                                                 if k in brief}, default=str)[:300]
+                  + (f", {len(masses)} masses" if isinstance(masses, list) else ""))
         progress(model, f"brief ready in {seconds(time.time() - started)}"
                         + (f": {subject[:80]}" if subject else "")
                         + (f", aiming for ~{target} parts" if isinstance(target, (int, float)) else "")
